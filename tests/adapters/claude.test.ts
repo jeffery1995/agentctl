@@ -26,18 +26,21 @@ describe("listClaudeItems", () => {
         id: "code-review@claude-plugins-official",
         kind: "plugin",
         enabled: false,
+        managementMode: "native",
         sourcePaths: [join(fixtureHome, ".claude", "settings.json")],
       },
       {
         id: "frontend-design@claude-plugins-official",
         kind: "plugin",
         enabled: true,
+        managementMode: "native",
         sourcePaths: [join(fixtureHome, ".claude", "settings.local.json")],
       },
       {
         id: "superpowers@claude-plugins-official",
         kind: "plugin",
         enabled: false,
+        managementMode: "native",
         sourcePaths: [
           join(fixtureHome, ".claude", "settings.json"),
           join(fixtureHome, ".claude", "settings.local.json"),
@@ -46,7 +49,7 @@ describe("listClaudeItems", () => {
     ]);
   });
 
-  it("returns an empty list for unsupported kinds in the native Claude adapter", async () => {
+  it("returns an empty list for skill overlays when no registry entries exist", async () => {
     await expect(listClaudeItems("skill", { homeDir: fixtureHome })).resolves.toEqual([]);
   });
 });

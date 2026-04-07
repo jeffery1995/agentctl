@@ -2,6 +2,10 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import type { ConfigKind } from "../../core/types.ts";
+import {
+  listOverlayRecords,
+  overlayRecordToItem,
+} from "../../overlay/registry.js";
 import type { AdapterContext, ConfigItem } from "../base.ts";
 
 type PluginState = {
@@ -30,6 +34,13 @@ export async function listClaudeItems(
   kind: ConfigKind,
   context: AdapterContext,
 ): Promise<ConfigItem[]> {
+  if (kind === "skill" || kind === "prompt") {
+    const overlays = await listOverlayRecords("claude", kind, { stateRoot: context.stateRoot });
+    return overlays
+      .sort((left, right) => left.itemId.localeCompare(right.itemId))
+      .map((overlay) => overlayRecordToItem(overlay, { stateRoot: context.stateRoot }));
+  }
+
   if (kind !== "plugin") {
     return [];
   }
@@ -61,6 +72,7 @@ export async function listClaudeItems(
       id,
       kind,
       enabled: state.enabled,
+      managementMode: "native",
       sourcePaths: [...state.sourcePaths].sort((left, right) => left.localeCompare(right)),
     }));
 }

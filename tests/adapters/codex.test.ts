@@ -26,24 +26,27 @@ describe("listCodexItems", () => {
         id: "canva@openai-curated",
         kind: "plugin",
         enabled: false,
+        managementMode: "native",
         sourcePaths: [join(fixtureHome, ".codex", "config.toml")],
       },
       {
         id: "github@openai-curated",
         kind: "plugin",
         enabled: true,
+        managementMode: "native",
         sourcePaths: [join(fixtureHome, ".codex", "config.toml")],
       },
       {
         id: "gmail@openai-curated",
         kind: "plugin",
         enabled: true,
+        managementMode: "native",
         sourcePaths: [join(fixtureHome, ".codex", "config.toml")],
       },
     ]);
   });
 
-  it("returns an empty list for unsupported kinds in the native Codex adapter", async () => {
+  it("returns an empty list for prompt overlays when no registry entries exist", async () => {
     await expect(listCodexItems("prompt", { homeDir: fixtureHome })).resolves.toEqual([]);
   });
 });
