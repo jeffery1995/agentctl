@@ -53,8 +53,10 @@ describe("listCodexItems", () => {
 
 describe("planCodexPluginMutation", () => {
   it("creates a planned mutation against a plugin table enabled field", () => {
-    expect(planCodexPluginMutation("github@openai-curated", true, false)).toEqual({
-      filePath: "~/.codex/config.toml",
+    expect(
+      planCodexPluginMutation("/tmp/config.toml", "github@openai-curated", true, false),
+    ).toEqual({
+      filePath: "/tmp/config.toml",
       keyPath: '[plugins."github@openai-curated"].enabled',
       before: true,
       after: false,

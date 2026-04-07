@@ -1,12 +1,13 @@
 import type { PlannedMutation } from "../../core/types.ts";
 
 export function planCodexPluginMutation(
+  filePath: string,
   pluginId: string,
   before: boolean,
   after: boolean,
 ): PlannedMutation {
   return {
-    filePath: "~/.codex/config.toml",
+    filePath,
     keyPath: `[plugins."${pluginId}"].enabled`,
     before,
     after,

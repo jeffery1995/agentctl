@@ -1,4 +1,6 @@
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
 import { pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
 
@@ -12,10 +14,23 @@ if (!installedBinPath) {
 
 describe("runCli", () => {
   it("returns a non-zero exit code when no supported agents are detected", async () => {
-    const result = await runCli();
+    const homeDir = mkdtempSync(join(tmpdir(), "agentctl-empty-home-"));
+    try {
+      const result = await runCli({
+        homeDir,
+        session: {
+          chooseMany: async () => [],
+          chooseOne: async () => "",
+          confirm: async () => false,
+          print: async () => {},
+        },
+      });
 
-    expect(result.exitCode).toBe(1);
-    expect(result.message).toContain("No supported local agents found");
+      expect(result.exitCode).toBe(1);
+      expect(result.message).toContain("No supported local agents found");
+    } finally {
+      rmSync(homeDir, { recursive: true, force: true });
+    }
   });
 
   it("exposes an executable built bin with a shebang at the installed path", async () => {
@@ -38,8 +53,12 @@ describe("runCli", () => {
     }) as typeof process.stderr.write;
 
     try {
+      const emptyHome = mkdtempSync(join(tmpdir(), "agentctl-empty-home-"));
+      process.env.AGENTCTL_HOME = emptyHome;
       await import(pathToFileURL(installedBinPath).href);
+      rmSync(emptyHome, { recursive: true, force: true });
     } finally {
+      delete process.env.AGENTCTL_HOME;
       process.stderr.write = originalWrite;
     }
 
