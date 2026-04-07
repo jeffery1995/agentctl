@@ -1,0 +1,17 @@
+# top-level settings
+model = "gpt-5.4"
+
+[plugins."gmail@openai-curated"]
+enabled = true
+
+[plugins."canva@openai-curated"]
+enabled = false
+
+[plugins."github@openai-curated"]
+enabled = true
+
+[env]
+USE_OMX_EXPLORE_CMD = "1"
+
+[agents]
+max_threads = 6
