@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, rename, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { resolveStateRoot } from "./paths.js";
@@ -31,6 +31,32 @@ function operationPath(stateRoot: string, operationId: string): string {
 
 function tempOperationPath(stateRoot: string, operationId: string): string {
   return join(operationsDirectory(stateRoot), `.${operationId}.json.tmp`);
+}
+
+async function writeOperationRecord(
+  record: OperationRecord,
+  context: StateContext = {},
+): Promise<OperationRecord> {
+  const stateRoot = resolveStateRoot(context.stateRoot);
+  const sanitizedOperation = sanitizeOperation(record as Record<string, unknown>);
+  const finalRecord: OperationRecord = {
+    ...sanitizedOperation,
+    operationId: record.operationId,
+  };
+  const finalPath = operationPath(stateRoot, finalRecord.operationId);
+  const tempPath = tempOperationPath(stateRoot, finalRecord.operationId);
+
+  await mkdir(operationsDirectory(stateRoot), { recursive: true });
+  try {
+    await writeFile(tempPath, `${JSON.stringify(finalRecord, null, 2)}\n`, "utf8");
+    await context.hooks?.beforeRename?.({ finalPath, tempPath });
+    await rename(tempPath, finalPath);
+  } catch (error) {
+    await rm(tempPath, { force: true });
+    throw error;
+  }
+
+  return finalRecord;
 }
 
 function isPlainObject(value: object): boolean {
@@ -116,27 +142,45 @@ export async function storeOperation(
   operation: Omit<OperationRecord, "operationId">,
   context: StateContext = {},
 ): Promise<OperationRecord> {
+  return writeOperationRecord(
+    {
+      ...(operation as Record<string, unknown>),
+      operationId: randomUUID(),
+    },
+    context,
+  );
+}
+
+export async function storeNamedOperation(
+  operation: OperationRecord,
+  context: StateContext = {},
+): Promise<OperationRecord> {
+  return writeOperationRecord(operation, context);
+}
+
+export async function readOperation<T extends OperationRecord = OperationRecord>(
+  operationId: string,
+  context: StateContext = {},
+): Promise<T> {
   const stateRoot = resolveStateRoot(context.stateRoot);
-  const operationId = randomUUID();
-  const sanitizedOperation = sanitizeOperation(operation as Record<string, unknown>);
-  const record: OperationRecord = {
-    ...sanitizedOperation,
-    operationId,
-  };
-  const finalPath = operationPath(stateRoot, operationId);
-  const tempPath = tempOperationPath(stateRoot, operationId);
+  const contents = await readFile(operationPath(stateRoot, operationId), "utf8");
+  return JSON.parse(contents) as T;
+}
 
-  await mkdir(operationsDirectory(stateRoot), { recursive: true });
-  try {
-    await writeFile(tempPath, `${JSON.stringify(record, null, 2)}\n`, "utf8");
-    await context.hooks?.beforeRename?.({ finalPath, tempPath });
-    await rename(tempPath, finalPath);
-  } catch (error) {
-    await rm(tempPath, { force: true });
-    throw error;
-  }
-
-  return record;
+export async function updateOperation(
+  operationId: string,
+  patch: Record<string, unknown>,
+  context: StateContext = {},
+): Promise<OperationRecord> {
+  const current = await readOperation(operationId, context);
+  return writeOperationRecord(
+    {
+      ...current,
+      ...patch,
+      operationId,
+    },
+    context,
+  );
 }
 
 export { resolveStateRoot } from "./paths.js";

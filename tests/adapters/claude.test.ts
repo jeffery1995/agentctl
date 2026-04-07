@@ -68,6 +68,10 @@ describe("planClaudePluginMutation", () => {
       keyPath: 'enabledPlugins["superpowers@claude-plugins-official"]',
       before: true,
       after: false,
+      instruction: {
+        driver: "json-plugin-toggle",
+        pluginId: "superpowers@claude-plugins-official",
+      },
     });
   });
 });

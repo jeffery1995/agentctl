@@ -11,5 +11,9 @@ export function planClaudePluginMutation(
     keyPath: `enabledPlugins["${pluginId}"]`,
     before,
     after,
+    instruction: {
+      driver: "json-plugin-toggle",
+      pluginId,
+    },
   };
 }

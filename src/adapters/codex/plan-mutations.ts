@@ -10,5 +10,9 @@ export function planCodexPluginMutation(
     keyPath: `[plugins."${pluginId}"].enabled`,
     before,
     after,
+    instruction: {
+      driver: "toml-plugin-toggle",
+      pluginId,
+    },
   };
 }

@@ -58,6 +58,10 @@ describe("planCodexPluginMutation", () => {
       keyPath: '[plugins."github@openai-curated"].enabled',
       before: true,
       after: false,
+      instruction: {
+        driver: "toml-plugin-toggle",
+        pluginId: "github@openai-curated",
+      },
     });
   });
 });

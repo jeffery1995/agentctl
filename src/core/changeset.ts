@@ -1,4 +1,16 @@
-import type { ChangeFile, ChangeSet, PlannedMutation } from "./types.ts";
+import { randomUUID } from "node:crypto";
+import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
+
+import {
+  createSnapshots,
+  finalizeSnapshots,
+  restoreSnapshot,
+  type SnapshotRecord,
+} from "../state/snapshot.js";
+import { readOperation, storeNamedOperation, updateOperation } from "../state/store.js";
+import type { OperationRecord } from "../state/store.js";
+import type { ChangeFile, ChangeSet, MutationInstruction, PlannedMutation } from "./types.ts";
 
 type SnapshotContext = {
   nextId: number;
@@ -430,6 +442,7 @@ export function buildChangeSet(mutations: readonly PlannedMutation[]): ChangeSet
       keyPath: snapshotValue(mutation.keyPath, context),
       before: snapshotValue(mutation.before, context),
       after: snapshotValue(mutation.after, context),
+      instruction: snapshotValue(mutation.instruction, context),
     } as PlannedMutation;
     const existing = files.get(mutation.filePath);
     if (existing) {
@@ -446,4 +459,172 @@ export function buildChangeSet(mutations: readonly PlannedMutation[]): ChangeSet
   return {
     files: [...files.values()],
   };
+}
+
+export interface ApplyContext {
+  now?: () => string;
+  stateRoot?: string;
+}
+
+export interface AppliedOperation extends OperationRecord {
+  beforeSnapshots: SnapshotRecord[];
+  changeSet: ChangeSet;
+  createdAt: string;
+  operationId: string;
+  revertedAt?: string;
+  status: "applied" | "reverted";
+}
+
+function applyJsonPluginToggle(
+  document: Record<string, unknown>,
+  instruction: Extract<MutationInstruction, { driver: "json-plugin-toggle" }>,
+  after: unknown,
+): Record<string, unknown> {
+  const enabledPlugins =
+    document.enabledPlugins && typeof document.enabledPlugins === "object" && !Array.isArray(document.enabledPlugins)
+      ? { ...(document.enabledPlugins as Record<string, unknown>) }
+      : {};
+
+  enabledPlugins[instruction.pluginId] = after;
+
+  return {
+    ...document,
+    enabledPlugins,
+  };
+}
+
+function applyTomlPluginToggle(
+  contents: string,
+  instruction: Extract<MutationInstruction, { driver: "toml-plugin-toggle" }>,
+  after: unknown,
+): string {
+  const renderedValue = after === true ? "true" : "false";
+  const sectionHeader = `[plugins."${instruction.pluginId}"]`;
+  const lines = contents.split(/\r?\n/u);
+  let sectionStart = -1;
+  let sectionEnd = lines.length;
+
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = lines[index].trim();
+    if (line === sectionHeader) {
+      sectionStart = index;
+      continue;
+    }
+
+    if (sectionStart !== -1 && line.startsWith("[")) {
+      sectionEnd = index;
+      break;
+    }
+  }
+
+  if (sectionStart === -1) {
+    const trimmed = contents.trimEnd();
+    return `${trimmed}${trimmed.length > 0 ? "\n\n" : ""}${sectionHeader}\nenabled = ${renderedValue}\n`;
+  }
+
+  for (let index = sectionStart + 1; index < sectionEnd; index += 1) {
+    if (/^enabled\s*=/.test(lines[index].trim())) {
+      lines[index] = `enabled = ${renderedValue}`;
+      return `${lines.join("\n").replace(/\n*$/u, "")}\n`;
+    }
+  }
+
+  lines.splice(sectionEnd, 0, `enabled = ${renderedValue}`);
+  return `${lines.join("\n").replace(/\n*$/u, "")}\n`;
+}
+
+async function atomicWriteFile(filePath: string, contents: string): Promise<void> {
+  const tempPath = join(dirname(filePath), `.agentctl-write-${randomUUID()}.tmp`);
+  await mkdir(dirname(tempPath), { recursive: true });
+  await writeFile(tempPath, contents, "utf8");
+  await rename(tempPath, filePath);
+}
+
+async function writeJsonChangeFile(file: ChangeFile): Promise<void> {
+  const contents = await readFile(file.filePath, "utf8");
+  let document = JSON.parse(contents) as Record<string, unknown>;
+
+  for (const mutation of file.mutations) {
+    if (mutation.instruction?.driver !== "json-plugin-toggle") {
+      throw new Error(`unsupported JSON mutation: ${mutation.keyPath}`);
+    }
+
+    document = applyJsonPluginToggle(document, mutation.instruction, mutation.after);
+  }
+
+  await atomicWriteFile(file.filePath, `${JSON.stringify(document, null, 2)}\n`);
+}
+
+async function writeTomlChangeFile(file: ChangeFile): Promise<void> {
+  let contents = await readFile(file.filePath, "utf8");
+
+  for (const mutation of file.mutations) {
+    if (mutation.instruction?.driver !== "toml-plugin-toggle") {
+      throw new Error(`unsupported TOML mutation: ${mutation.keyPath}`);
+    }
+
+    contents = applyTomlPluginToggle(contents, mutation.instruction, mutation.after);
+  }
+
+  await atomicWriteFile(file.filePath, contents);
+}
+
+async function writeMutations(changeSet: ChangeSet): Promise<void> {
+  for (const file of changeSet.files) {
+    const driver = file.mutations[0]?.instruction?.driver;
+    if (driver === "json-plugin-toggle") {
+      await writeJsonChangeFile(file);
+      continue;
+    }
+
+    if (driver === "toml-plugin-toggle") {
+      await writeTomlChangeFile(file);
+      continue;
+    }
+
+    throw new Error(`unsupported mutation driver for ${file.filePath}`);
+  }
+}
+
+export async function applyChangeSet(
+  changeSet: ChangeSet,
+  context: ApplyContext = {},
+): Promise<AppliedOperation> {
+  const pendingSnapshots = await createSnapshots(
+    changeSet.files.map((file) => file.filePath),
+    { stateRoot: context.stateRoot },
+  );
+
+  await writeMutations(changeSet);
+
+  const beforeSnapshots = await finalizeSnapshots(pendingSnapshots);
+  return (await storeNamedOperation(
+    {
+      operationId: randomUUID(),
+      beforeSnapshots,
+      changeSet,
+      createdAt: context.now?.() ?? new Date().toISOString(),
+      status: "applied",
+    },
+    { stateRoot: context.stateRoot },
+  )) as AppliedOperation;
+}
+
+export async function revertOperation(
+  operationId: string,
+  context: ApplyContext = {},
+): Promise<AppliedOperation> {
+  const operation = await readOperation<AppliedOperation>(operationId, { stateRoot: context.stateRoot });
+  for (const snapshot of operation.beforeSnapshots) {
+    await restoreSnapshot(snapshot);
+  }
+
+  return (await updateOperation(
+    operationId,
+    {
+      revertedAt: context.now?.() ?? new Date().toISOString(),
+      status: "reverted",
+    },
+    { stateRoot: context.stateRoot },
+  )) as AppliedOperation;
 }
