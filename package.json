@@ -1,0 +1,29 @@
+{
+  "name": "@jeffery1995/agentctl",
+  "version": "0.1.0",
+  "type": "module",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "bin": {
+    "agentctl": "./dist/cli.js"
+  },
+  "main": "./dist/index.js",
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "prepack": "npm run build",
+    "pretest": "npm run build",
+    "test": "repo=$(pwd) && tmpdir=$(mktemp -d) && trap 'rm -rf \"$tmpdir\"' EXIT && packfile=$(npm pack --json --pack-destination \"$tmpdir\" | node -e 'const fs=require(\"node:fs\"); const data=JSON.parse(fs.readFileSync(0, \"utf8\")); process.stdout.write(data[0].filename);') && cd \"$tmpdir\" && npm init -y >/dev/null 2>&1 && npm install \"./$packfile\" >/dev/null 2>&1 && cd \"$repo\" && AGENTCTL_INSTALLED_BIN=\"$tmpdir/node_modules/.bin/agentctl\" vitest run",
+    "dev": "tsx src/cli.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^25.5.2",
+    "tsx": "^4.21.0",
+    "typescript": "^6.0.2",
+    "vitest": "^4.1.2"
+  }
+}
